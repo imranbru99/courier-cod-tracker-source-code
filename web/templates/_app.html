@@ -1,0 +1,35 @@
+{{define "extradocs"}}<h2>Book a parcel</h2><p>A merchant creates a key under <b>API keys</b>. It books and reads the parcels of that merchant and nothing else. Keys of the courier company see all merchants. Amounts are in taka, weights in kilograms.</p><pre>curl -X POST {{.Base}}/api/v1/parcels \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Idempotency-Key: order-1001" \
+  -d '{"name": "Rina Sultana", "phone": "01712345678", "address": "House 12, Road 3",
+       "area": "Mirpur", "weight": 0.5, "cod": 1250, "order_number": "ORD-1001"}'</pre><p>The answer holds <code>tracking_code</code>, <code>track_url</code> and the price from the rate card. Sending the same <code>Idempotency-Key</code> again returns the first parcel and books nothing. With more than one pickup address, add <code>pickup_id</code>.</p>
+<h2>Prices, areas and addresses</h2><pre>curl -X POST {{.Base}}/api/v1/quote -H "Authorization: Bearer $API_KEY" -d '{"area": "Mirpur", "weight": 1.2, "cod": 900}'
+
+curl {{.Base}}/api/v1/areas -H "Authorization: Bearer $API_KEY"
+
+curl {{.Base}}/api/v1/pickup-addresses -H "Authorization: Bearer $API_KEY"</pre>
+<h2>Follow parcels and money</h2><pre>curl "{{.Base}}/api/v1/parcels?status=out&amp;page=1" -H "Authorization: Bearer $API_KEY"
+
+curl {{.Base}}/api/v1/parcels/DK4829130671 -H "Authorization: Bearer $API_KEY"
+
+curl -X POST {{.Base}}/api/v1/parcels/DK4829130671/cancel -H "Authorization: Bearer $API_KEY"
+
+curl {{.Base}}/api/v1/balance -H "Authorization: Bearer $API_KEY"
+
+curl {{.Base}}/api/v1/payouts -H "Authorization: Bearer $API_KEY"</pre><p>The list takes <code>status</code>, <code>q</code>, <code>from</code> and <code>to</code>. A parcel can be cancelled until it is picked up. For <code>/balance</code>, a company key adds <code>?merchant=</code> with the merchant’s number.</p>
+<h2>Webhooks</h2><p>A merchant sets one address under <b>Webhook</b>. Each change of a parcel and each payout is sent there as JSON.</p><pre>POST /your/address
+X-Dakkhata-Event: parcel.delivered
+X-Dakkhata-Delivery: 5120
+X-Dakkhata-Signature: t=1798700000,v1=5f2c…
+
+{"event": "parcel.delivered", "at": "2026-12-31T14:20:00+06:00",
+ "parcel": {"tracking_code": "DK4829130671", "order_number": "ORD-1001", "status": "delivered",
+            "attempts": 1, "cod": 1250, "collected": 1250, "note": "Received by Rina"}}</pre><p>To check a message, compute the HMAC-SHA256 of <code>t + "." + body</code> with your signing secret and compare it with <code>v1</code>. Answer with any 2xx code within ten seconds. After a failure we try again five times: after 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours.</p>{{end}}
+{{define "st"}}<span class="st s-{{.}}">{{(state .).Name}}</span>{{end}}
+{{define "hubpick"}}{{if gt (len .Hubs) 1}}<form method="get" class="hubpick"><label>Hub <select name="hub" data-submit>{{range .Hubs}}<option value="{{.id}}"{{if eq .id $.Hub.id}} selected{{end}}>{{.name}}</option>{{end}}</select></label></form>{{else}}<b class="hubname">{{.Hub.name}}</b>{{end}}{{end}}
+{{define "zoneopts"}}{{$z := .Pick}}{{range .Zones}}<option value="{{.name}}"{{if eq (.S "id") $z}} selected{{end}}>{{.name}}, {{.city}}{{if eq (.S "kind") "suburb"}} (suburb){{end}}</option>{{end}}{{end}}
+{{define "ratecard"}}<div class="scroll"><table class="rates"><tr><th>Route</th><th>Up to</th><th>Price</th><th>Each further</th><th>Adds</th><th>COD fee</th><th>Return fee</th></tr>{{range .Cards}}{{$b := .Band}}<tr><th scope="row">{{index $.BandNames $b}}</th>{{if $.Edit}}<td><span class="unit"><input name="{{$b}}_base" value="{{kilos .BaseGrams}}" inputmode="decimal" aria-label="Base weight"> kg</span></td><td><span class="unit">৳ <input name="{{$b}}_base_fee" value="{{amount .BaseFee}}" inputmode="decimal" aria-label="Base price"></span></td><td><span class="unit"><input name="{{$b}}_step" value="{{kilos .StepGrams}}" inputmode="decimal" aria-label="Weight step"> kg</span></td><td><span class="unit">৳ <input name="{{$b}}_step_fee" value="{{amount .StepFee}}" inputmode="decimal" aria-label="Price per step"></span></td><td><span class="unit"><input name="{{$b}}_cod" value="{{bp .CodBP}}" inputmode="decimal" aria-label="COD fee percent"> %</span></td><td><span class="unit">৳ <input name="{{$b}}_return_fee" value="{{amount .ReturnFee}}" inputmode="decimal" aria-label="Return fee"></span></td>{{else}}<td class="n">{{kilos .BaseGrams}} kg</td><td class="n">{{money .BaseFee}}</td><td class="n">{{kilos .StepGrams}} kg</td><td class="n">{{money .StepFee}}</td><td class="n">{{bp .CodBP}}%</td><td class="n">{{money .ReturnFee}}</td>{{end}}</tr>{{end}}</table></div>{{end}}
+{{define "timeline"}}<ol class="timeline">{{range .}}<li class="s-{{.status}}"><b>{{(state (.S "status")).Name}}</b>{{with .S "hub"}} <span>{{.}}</span>{{end}}{{with .S "note"}}<p>{{.}}</p>{{end}}<small>{{stamp .created_at}}{{with .S "who"}}, {{.}}{{end}}</small></li>{{end}}</ol>{{end}}
+{{define "progress"}}<span class="prog" role="img" aria-label="{{.did}} of {{.n}} visited"><i style="width:{{pct (.I "good") (.I "n")}}%"></i><i class="f" style="width:{{pct (add2 .did (neg .good)) (.I "n")}}%"></i></span>{{end}}
+{{define "printhead"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><link rel="icon" href="/static/icon.svg"><link rel="stylesheet" href="/static/base.css"><link rel="stylesheet" href="/static/theme.css"><script src="/static/app.js" defer></script></head>{{end}}
+{{define "shopfields"}}{{$m := .M}}<div class="two"><label>Shop name<input name="name" required maxlength="100" value="{{with $m}}{{.name}}{{end}}"></label><label>Contact person<input name="contact" maxlength="100" value="{{with $m}}{{.contact}}{{end}}"></label><label>Mobile<input name="phone" required inputmode="tel" value="{{with $m}}{{.phone}}{{end}}"></label><label>Payout by<select name="pay_method">{{range .Methods}}<option value="{{.}}"{{if $m}}{{if eq . ($m.S "pay_method")}} selected{{end}}{{end}}>{{method .}}</option>{{end}}</select></label><label>Account or wallet number<input name="pay_account" maxlength="120" value="{{with $m}}{{.pay_account}}{{end}}"></label><label>Account holder<input name="pay_name" maxlength="100" value="{{with $m}}{{.pay_name}}{{end}}"></label></div><label class="check"><input type="checkbox" name="need_code" value="1"{{with $m}}{{if .need_code}} checked{{end}}{{end}}>Ask the customer for a delivery code. The shop sends it, the rider types it in.</label>{{end}}
